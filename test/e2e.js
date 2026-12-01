@@ -576,6 +576,82 @@ const ok = (s) => console.log(`  ok ${++step} - ${s}`);
   assert.equal(A.search({ text: 'report.bin' }).length, 1);
   ok('history search (text and file names)');
 
+  // ---- Claude connection (MCP)
+  {
+    const http = require('http');
+    const port = base + 40;
+    A.mcp.cfg.port = port;
+    const post = (body, headers = {}) => new Promise((resolve, reject) => {
+      const text = JSON.stringify(body);
+      const rq = http.request({ host: '127.0.0.1', port, path: '/mcp', method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text), ...headers } }, (res) => {
+        let out = ''; res.on('data', (c) => { out += c; }); res.on('end', () => resolve({ status: res.statusCode, body: out ? JSON.parse(out) : null }));
+      });
+      rq.on('error', reject); rq.end(text);
+    });
+    await assert.rejects(post({ jsonrpc: '2.0', id: 1, method: 'ping' }), /ECONNREFUSED/);
+    assert.equal((await A.mcp.set({ enabled: true })).running, true);
+    const { key } = A.mcp.newKey();
+    assert.ok(!JSON.stringify(A.cfg.mcp).includes(key)); // only a fingerprint is kept
+    const auth = { authorization: 'Bearer ' + key };
+    assert.equal((await post({ jsonrpc: '2.0', id: 1, method: 'ping' })).status, 401);
+    assert.equal((await post({ jsonrpc: '2.0', id: 1, method: 'ping' }, { authorization: 'Bearer tlm_wrong' })).status, 401);
+    assert.equal((await post({ jsonrpc: '2.0', id: 1, method: 'ping' }, { ...auth, origin: 'http://evil.example' })).status, 403);
+    const init = await post({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } } }, auth);
+    assert.equal(init.body.result.protocolVersion, '2025-06-18'); assert.equal(init.body.result.serverInfo.name, 'teamlink');
+    assert.equal((await post({ jsonrpc: '2.0', method: 'notifications/initialized' }, auth)).status, 202);
+    const tools = (await post({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, auth)).body.result.tools.map((t) => t.name);
+    assert.deepEqual(tools, ['teamlink_status', 'list_people', 'list_chats', 'read_messages', 'search_messages', 'send_message']);
+    const tool = async (name, args) => { const r = (await post({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name, arguments: args } }, auth)).body.result; return { text: r.content[0].text, bad: r.isError }; };
+    ok('Claude connection: off by default, needs the key, refuses web pages, speaks MCP');
+
+    await B.send({ conv: 'dm:' + A.me.id, text: 'mcp probe: the print file is ready' });
+    await B.send({ conv: 'dm:' + A.me.id, text: 'mcp top secret sealed text', sealed: true });
+    await until('mcp probe arrives', () => msgs(A, 'dm:' + B.me.id).some((m) => m.sealed && !m.mine && msgs(A, 'dm:' + B.me.id).some((x) => x.body.startsWith('mcp probe'))));
+    const unreadBefore = A.store.unread('dm:' + B.me.id);
+    const read = await tool('read_messages', { chat: 'bilal', limit: 100 });
+    assert.ok(!read.bad && read.text.includes('Bilal: mcp probe: the print file is ready'));
+    assert.ok(!read.text.includes('top secret') && read.text.includes('[sealed message: not available here]'));
+    assert.equal(A.store.unread('dm:' + B.me.id), unreadBefore);
+    assert.ok((await tool('list_chats', {})).text.includes('id dm:' + B.me.id));
+    assert.ok((await tool('list_people', {})).text.includes('Bilal'));
+    assert.ok((await tool('search_messages', { text: 'print file' })).text.includes('mcp probe'));
+    assert.ok(!(await tool('search_messages', { text: 'top secret' })).text.includes('sealed text'));
+    assert.ok((await tool('read_messages', { chat: 'Nobody Here' })).bad);
+    ok('Claude connection: reads chats by name, never sealed text, does not mark as read');
+
+    const refused = await tool('send_message', { to: 'Bilal', text: 'sent by claude' });
+    assert.ok(refused.bad && /switched off/.test(refused.text));
+    await sleep(300);
+    assert.ok(!msgs(B, 'dm:' + A.me.id).some((m) => m.body === 'sent by claude'));
+    await A.mcp.set({ allowSend: true });
+    assert.ok((await tool('send_message', { to: 'Nobody Here', text: 'x' })).bad);
+    const sent = await tool('send_message', { to: 'Bilal', text: 'sent by claude' });
+    assert.ok(!sent.bad && sent.text.startsWith('Sent to Bilal'));
+    await until('mcp message arrives', () => msgs(B, 'dm:' + A.me.id).some((m) => m.body === 'sent by claude' && !m.mine));
+    ok('Claude connection: sending only when allowed, and it really arrives');
+
+    // the stdio bridge that Claude Desktop starts
+    const { spawn } = require('child_process');
+    const child = spawn(process.execPath, [path.join(__dirname, '..', 'core', 'mcp-stdio.js')], { env: { ...process.env, TEAMLINK_MCP_KEY: key, TEAMLINK_MCP_PORT: String(port) } });
+    let out = ''; child.stdout.on('data', (c) => { out += c; });
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) + '\n');
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'teamlink_status', arguments: {} } }) + '\n');
+    await until('bridge answers', () => out.trim().split('\n').length >= 2);
+    const lines = out.trim().split('\n').map((l) => JSON.parse(l));
+    assert.equal(lines[0].id, 1); assert.equal(lines[0].result.serverInfo.name, 'teamlink');
+    assert.equal(lines[1].id, 2); assert.ok(lines[1].result.content[0].text.includes('User: Asha'));
+    child.stdin.end();
+    const bad = spawn(process.execPath, [path.join(__dirname, '..', 'core', 'mcp-stdio.js')], { env: { ...process.env, TEAMLINK_MCP_KEY: 'tlm_wrong', TEAMLINK_MCP_PORT: String(port) } });
+    let badOut = ''; bad.stdout.on('data', (c) => { badOut += c; });
+    bad.stdin.end(JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/list' }) + '\n');
+    await until('bridge reports a wrong key', () => badOut.includes('\n'));
+    assert.match(JSON.parse(badOut).error.message, /did not accept the key/);
+    A.mcp.revokeKey();
+    assert.equal((await post({ jsonrpc: '2.0', id: 1, method: 'ping' }, auth)).status, 401);
+    ok('Claude connection: Claude Desktop bridge works; a removed key stops working');
+  }
+
   for (const m of [A, B, C, X]) await m.stop();
   relay.close();
   fs.rmSync(tmp, { recursive: true, force: true });

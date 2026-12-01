@@ -358,6 +358,12 @@ ipcMain.handle('setUnread', (e, n) => {
   if (tray) tray.setToolTip(n ? `TeamLink (${n} unread)` : 'TeamLink');
 });
 ipcMain.handle('focus', (e) => { if (fromUi(e)) showWindow(); });
+// Claude connection: what Claude Desktop must start to reach this app (this very program, run as plain Node, with the bridge script).
+ipcMain.handle('mcpPaths', (e) => {
+  if (!fromUi(e)) return null;
+  const script = app.isPackaged ? path.join(process.resourcesPath, 'app.asar.unpacked', 'core', 'mcp-stdio.js') : path.join(__dirname, '..', 'core', 'mcp-stdio.js');
+  return { exe: process.execPath, script, platform: process.platform };
+});
 // Copy goes through the app itself, so it does not depend on the browser's clipboard permission.
 ipcMain.handle('copyText', (e, text) => { if (!fromUi(e)) return false; clipboard.writeText(String(text == null ? '' : text)); return true; });
 // Restart the app (used after a restore, which is applied at start-up).

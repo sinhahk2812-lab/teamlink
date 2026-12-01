@@ -148,6 +148,10 @@ function startServer(messenger, { port = 0, token } = {}) {
     intakeUpdateTeam: (p) => intake.updateTeam(p),
     intakeRevokeFor: (p) => intake.revokeFor(p),
     // WHATSAPP-INTAKE: end
+    mcpState: () => messenger.mcp.state(),
+    mcpSet: (p) => messenger.mcp.set({ enabled: p.enabled, allowSend: p.allowSend }),
+    mcpNewKey: () => messenger.mcp.newKey(),
+    mcpRevokeKey: () => messenger.mcp.revokeKey(),
     getState: () => messenger.getState(),
     getMessages: (p) => messenger.getMessages(p),
     send: (p) => messenger.send({ conv: String(p.conv), text: p.text, sealed: p.sealed, locked: p.locked, replyTo: p.replyTo, sub: p.sub || undefined, mentions: p.mentions, paths: (p.paths || []).map(String) }),

@@ -1329,6 +1329,43 @@ function backupBox() {
     h('p', { class: 'hint' }, `With a key set, TeamLink also saves a backup by itself once a day in: ${S.me.backupDir}`));
 }
 
+// ---------------------------------------------------------------- Claude connection (MCP)
+async function mcpDialog(freshKey) {
+  const st = await call('mcpState');
+  const paths = desk && desk.mcpPaths ? await desk.mcpPaths() : null;
+  const key = typeof freshKey === 'string' ? freshKey : '';
+  const onoff = h('input', { type: 'checkbox', checked: st.enabled, onchange: async () => { await call('mcpSet', { enabled: onoff.checked }); mcpDialog(key); } });
+  const sendOk = h('input', { type: 'checkbox', checked: st.allowSend, onchange: async () => { await call('mcpSet', { allowSend: sendOk.checked }); mcpDialog(key); } });
+  const copyBox = (text, rows) => h('div', { class: 'mcp-box' }, Object.assign(h('textarea', { readOnly: true, rows, spellcheck: false, onfocus: (e) => e.target.select() }), { value: text }),
+    h('button', { class: 'ghost', type: 'button', onclick: () => copyText(text) }, 'Copy'));
+  const shown = key || 'PASTE_YOUR_KEY_HERE';
+  const desktopCfg = JSON.stringify({ mcpServers: { teamlink: paths
+    ? { command: paths.exe, args: [paths.script], env: { ELECTRON_RUN_AS_NODE: '1', TEAMLINK_MCP_KEY: shown, TEAMLINK_MCP_PORT: String(st.port) } }
+    : { command: 'node', args: ['core/mcp-stdio.js'], env: { TEAMLINK_MCP_KEY: shown, TEAMLINK_MCP_PORT: String(st.port) } } } }, null, 2);
+  const codeCmd = `claude mcp add --transport http teamlink ${st.url} --header "Authorization: Bearer ${shown}"`;
+  const cfgFile = paths && paths.platform === 'win32' ? '%APPDATA%\\Claude\\claude_desktop_config.json' : paths && paths.platform === 'darwin' ? '~/Library/Application Support/Claude/claude_desktop_config.json' : '~/.config/Claude/claude_desktop_config.json';
+  modal('Claude connection (MCP)', [
+    h('p', { class: 'hint' }, 'Lets Claude on this computer (Claude Desktop or Claude Code) see your TeamLink chats, so you can ask it things like "what did I miss today?" or "tell Himanshu the file is ready".'),
+    h('label', null, onoff, ' Let Claude on this computer read my chats'),
+    h('p', { class: 'hint' }, !st.enabled ? 'Off. Nothing is listening.' : st.running ? `On. Only this computer can reach it (127.0.0.1, port ${st.port}).${st.lastUsed ? ' Last used ' + new Date(st.lastUsed).toLocaleString() + '.' : ''}` : `Could not start: ${st.error || 'unknown error'}`),
+    h('label', null, sendOk, ' Let Claude send messages as me'),
+    h('p', { class: 'hint' }, 'Off: Claude can only read. Sealed and locked messages are never shown to Claude, and reading through Claude does not mark chats as read.'),
+    h('h3', null, '1. Key'),
+    h('p', { class: 'hint' }, st.hasKey ? `Active key starts with ${st.keyPrefix}… (created ${new Date(st.keyMade).toLocaleDateString()}).` : 'No key yet. Claude needs a key to connect.'),
+    key && h('p', { class: 'hint' }, 'This is your new key. It is shown only this once, and it is already filled in below.'),
+    key && copyBox(key, 1),
+    h('div', { class: 'btn-row' },
+      h('button', { class: 'ghost', type: 'button', onclick: async () => { const r = await call('mcpNewKey'); mcpDialog(r.key); } }, st.hasKey ? 'New key (the old one stops working)' : 'Create key'),
+      st.hasKey && h('button', { class: 'ghost', type: 'button', onclick: async () => { await call('mcpRevokeKey'); mcpDialog(); } }, 'Remove key')),
+    h('h3', null, '2. Claude Desktop'),
+    h('p', { class: 'hint' }, `In Claude Desktop open Settings → Developer → Edit Config (the file ${cfgFile}), put this in it, save, then quit Claude completely and open it again.${key ? '' : ' Create a key first so it is filled in for you.'}`),
+    copyBox(desktopCfg, 9),
+    h('h3', null, 'Or: Claude Code'),
+    h('p', { class: 'hint' }, 'Run this once in a terminal:'),
+    copyBox(codeCmd, 2),
+  ], { label: 'Done', run: async () => {} });
+}
+
 // ---------------------------------------------------------------- popup settings (desktop app)
 // Shows the test popup and says so in words when it could not be shown.
 function testPopup() {
@@ -1398,6 +1435,7 @@ function openSettings() {
     h('h3', null, 'Network'),
     ...field('Extra addresses to search', extra, 'One IP or broadcast address per line, for other subnets or VPNs where automatic discovery does not reach.'),
     typeof intakeSettings === 'function' && h('button', { class: 'ghost', type: 'button', onclick: intakeSettings }, '📥 WhatsApp Intake: my URL, API key, team mapping…'), // WHATSAPP-INTAKE
+    h('button', { class: 'ghost', type: 'button', onclick: mcpDialog }, '🤖 Claude connection (MCP): let Claude read and send your messages…'),
     h('h3', null, 'Backup and restore'),
     backupBox(),
     h('h3', null, 'Files'),
