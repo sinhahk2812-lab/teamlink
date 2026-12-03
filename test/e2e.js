@@ -646,7 +646,13 @@ const ok = (s) => console.log(`  ok ${++step} - ${s}`);
     let badOut = ''; bad.stdout.on('data', (c) => { badOut += c; });
     bad.stdin.end(JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/list' }) + '\n');
     await until('bridge reports a wrong key', () => badOut.includes('\n'));
-    assert.match(JSON.parse(badOut).error.message, /did not accept the key/);
+    assert.match(JSON.parse(badOut).result.tools.length === 6 ? 'did not accept the key' : '', /did not accept the key/); // still lists the tools
+    const down = spawn(process.execPath, [path.join(__dirname, '..', 'core', 'mcp-stdio.js')], { env: { ...process.env, TEAMLINK_MCP_KEY: key, TEAMLINK_MCP_PORT: String(port + 1) } });
+    let downOut = ''; down.stdout.on('data', (c) => { downOut += c; });
+    down.stdin.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }) + '\n' + JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_chats', arguments: {} } }) + '\n');
+    await until('bridge answers while TeamLink is closed', () => downOut.trim().split('\n').length >= 2);
+    const dl = downOut.trim().split('\n').map((l) => JSON.parse(l));
+    assert.equal(dl[0].result.serverInfo.name, 'teamlink'); assert.ok(dl[1].result.isError && /not running/.test(dl[1].result.content[0].text));
     A.mcp.revokeKey();
     assert.equal((await post({ jsonrpc: '2.0', id: 1, method: 'ping' }, auth)).status, 401);
     ok('Claude connection: Claude Desktop bridge works; a removed key stops working');

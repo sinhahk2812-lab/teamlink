@@ -258,4 +258,4 @@ class McpLink {
   }
 }
 
-module.exports = { McpLink, DEFAULT_PORT };
+module.exports = { McpLink, DEFAULT_PORT, TOOLS, VERSIONS };

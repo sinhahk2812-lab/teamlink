@@ -29,6 +29,25 @@ function forward(body) {
   });
 }
 
+// When TeamLink cannot be reached, Claude must still see a working server (otherwise it shows "server error" and
+// gives up until it is restarted). So the handshake and the tool list are answered here, and a tool call explains
+// in plain words what to do.
+let TOOLS = [], VERSIONS = ['2025-06-18'];
+try { ({ TOOLS, VERSIONS } = require('./mcp')); } catch {}
+function offline(msg, why) {
+  const ok = (result) => ({ jsonrpc: '2.0', id: msg.id, result });
+  const p = msg.params || {};
+  switch (msg.method) {
+    case 'initialize': return ok({ protocolVersion: VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: 'teamlink', title: 'TeamLink', version: '0' } });
+    case 'ping': return ok({});
+    case 'tools/list': return ok({ tools: TOOLS });
+    case 'resources/list': return ok({ resources: [] });
+    case 'prompts/list': return ok({ prompts: [] });
+    case 'tools/call': return ok({ content: [{ type: 'text', text: 'Error: ' + why }], isError: true });
+    default: return { jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: why } };
+  }
+}
+
 let queue = Promise.resolve(), buffer = '';
 function onLine(line) {
   if (!line.trim()) return;
@@ -39,8 +58,7 @@ function onLine(line) {
       const out = await forward(line);
       if (out) process.stdout.write(out.replace(/\r?\n/g, ' ') + '\n');
     } catch (e) {
-      const ids = (Array.isArray(msg) ? msg : [msg]).filter((x) => x && x.id !== undefined && x.method).map((x) => x.id);
-      for (const id of ids) process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message: e.message } }) + '\n');
+      for (const one of (Array.isArray(msg) ? msg : [msg]).filter((x) => x && x.id !== undefined && x.method)) process.stdout.write(JSON.stringify(offline(one, e.message)) + '\n');
       process.stderr.write('teamlink-mcp: ' + e.message + '\n');
     }
   });

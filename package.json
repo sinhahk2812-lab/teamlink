@@ -1,6 +1,6 @@
 {
   "name": "teamlink",
-  "version": "1.16.0",
+  "version": "1.16.1",
   "description": "Serverless LAN messenger for teams, with optional relay for remote members",
   "main": "electron/main.js",
   "license": "MIT",
@@ -30,7 +30,8 @@
       "package.json"
     ],
     "asarUnpack": [
-      "core/mcp-stdio.js"
+      "core/mcp-stdio.js",
+      "core/mcp.js"
     ],
     "win": {
       "target": "nsis",

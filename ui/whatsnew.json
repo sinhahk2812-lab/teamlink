@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.16.1",
+    "date": "2026-12-03",
+    "items": [
+      "Claude connection: Claude no longer shows a server error when TeamLink is closed or the connection is off — it now tells you in words what to do"
+    ]
+  },
+  {
     "version": "1.16.0",
     "date": "2026-12-01",
     "items": [
