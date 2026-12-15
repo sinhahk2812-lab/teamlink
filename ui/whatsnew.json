@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.16.2",
+    "date": "2026-12-15",
+    "items": [
+      "Fixed: the small buttons beside a message (react, reply, forward, more) stayed on screen after you clicked one, on several messages at once",
+      "Fixed: the time of a big emoji message sat above the emoji instead of under it"
+    ]
+  },
+  {
     "version": "1.16.1",
     "date": "2026-12-03",
     "items": [

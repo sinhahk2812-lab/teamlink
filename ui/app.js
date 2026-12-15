@@ -563,6 +563,7 @@ function msgNode(m, c, showWho) {
     !c.left && h('button', { title: 'Reply with a quote', onclick: () => { S.replyTo = m; renderReply(); $('input').focus(); } }, '↩'),
     h('button', { title: 'Forward to other people', onclick: () => forwardDialog(m) }, '↪'),
     h('button', { title: 'More: copy, pin, star, edit, select, delete', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); msgMenu(r.left, r.bottom + 4, m); } }, '⋯'));
+  acts.addEventListener('click', () => { if (document.activeElement && acts.contains(document.activeElement)) document.activeElement.blur(); });
   const picked = S.sel && S.sel.has(m.id);
   return freshClass(m, h('div', { class: 'msg' + (m.mine ? ' mine' : '') + (m.mentionsMe ? ' tagged' : '') + (picked ? ' picked' : ''), 'data-id': m.id,
     oncontextmenu: (e) => { if (S.sel) return; e.preventDefault(); msgMenu(e.clientX, e.clientY, m); },
