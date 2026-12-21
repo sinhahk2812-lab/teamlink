@@ -11,7 +11,6 @@ const C = require('./crypto');
 const { Store } = require('./store');
 const { Lan } = require('./lan');
 const { RelayClient } = require('./relay-client');
-const { Intake } = require('./intake'); // WHATSAPP-INTAKE
 const { McpLink } = require('./mcp');
 
 const HELLO_EVERY = 20000;
@@ -72,7 +71,6 @@ class Messenger extends EventEmitter {
     this.saveCfg();
     this.me = this.cfg.identity;
     this.store = new Store(dataDir);
-    this.intake = new Intake(this); // WHATSAPP-INTAKE
     this.mcp = new McpLink(this); // Claude connection
     this.peers = new Map();
     for (const p of this.store.peers()) this.peers.set(p.id, { id: p.id, pub: p.pub, name: p.name, dept: p.dept, host: p.host, lastSeen: p.last_seen, avatar: p.avatar || '', status: 'online', absenceMsg: '', lan: null, relay: false });
@@ -93,7 +91,6 @@ class Messenger extends EventEmitter {
   // ------------------------------------------------------------------ lifecycle
   async start() {
     await this.startNet();
-    await this.intake.start(); // WHATSAPP-INTAKE
     await this.mcp.start();
     this.timers.push(setInterval(() => this.tick(), 10000));
     this.timers.push(setInterval(() => this.hello('hello'), HELLO_EVERY));
@@ -147,7 +144,6 @@ class Messenger extends EventEmitter {
 
   async stop() {
     for (const t of this.timers) clearInterval(t);
-    this.intake.stop(); // WHATSAPP-INTAKE
     this.mcp.stop();
     await this.stopNet();
     this.store.close();
@@ -191,6 +187,7 @@ class Messenger extends EventEmitter {
       p = JSON.parse(pkt.b);
     } catch { return; }
     if (p.v !== 1 || p.id === this.me.id || !C.isValidPub(p.pub) || C.idFromPub(p.pub) !== p.id) return;
+    if (this.isBlocked(p.id)) return; // a blocked person does not exist for this computer
     const peer = this.knowPeer(p.id, p.pub);
     const wasOnline = this.isOnline(peer);
     if (p.t === 'bye') {
@@ -273,6 +270,39 @@ class Messenger extends EventEmitter {
     return p;
   }
 
+  // ---- removing and blocking people
+  isBlocked(id) { return (this.cfg.blocked || []).some((b) => b.id === id); }
+
+  // Forget someone: gone from the members list, together with the direct chat with them and anything still
+  // waiting to be sent to them. If they start TeamLink again they simply appear again (block them to prevent that).
+  removePeer({ id }) {
+    id = String(id);
+    const p = this.peers.get(id);
+    if (!p) return;
+    this.peers.delete(id);
+    this.keys.delete(id);
+    this.store.deletePeer(id);
+    if (this.store.conv('dm:' + id)) { this.store.deleteConv('dm:' + id); this.ev('convDeleted', 'dm:' + id); }
+    this.pushPeers();
+  }
+
+  // Block: removed as above, and from now on nothing from them is accepted and nothing is sent to them.
+  blockPeer({ id }) {
+    id = String(id);
+    const p = this.peers.get(id);
+    if (!/^[0-9a-f]{20}$/.test(id) || id === this.me.id) throw new Error('Unknown member');
+    if (!this.isBlocked(id)) { this.cfg.blocked = [...(this.cfg.blocked || []), { id, name: (p && p.name) || 'User ' + id.slice(0, 6), at: Date.now() }]; this.saveCfg(); }
+    this.removePeer({ id });
+    this.ev('me', this.meView());
+  }
+
+  unblockPeer({ id }) {
+    this.cfg.blocked = (this.cfg.blocked || []).filter((b) => b.id !== String(id));
+    this.saveCfg();
+    this.ev('me', this.meView());
+    this.hello('hello'); // ask who is there, so they show up again without waiting
+  }
+
   isOnline(p) { return !!p && (!!p.lan || (p.relay && this.relay.connected)); }
 
   peerView(p) {
@@ -320,6 +350,7 @@ class Messenger extends EventEmitter {
 
   // Reliable delivery: keep the frame in the outbox until the peer acknowledges it.
   deliver(peerId, frame) {
+    if (this.isBlocked(peerId)) return;
     this.store.queue(frame.id, peerId, frame);
     if (this.isOnline(this.peers.get(peerId))) this.flush(peerId);
   }
@@ -346,6 +377,7 @@ class Messenger extends EventEmitter {
   }
 
   onFrame(from, sealed) {
+    if (this.isBlocked(from)) return;
     const key = this.key(from);
     const plain = key && C.open(key, sealed);
     if (!plain || !plain.length) return;
@@ -355,7 +387,6 @@ class Messenger extends EventEmitter {
     try {
       const handler = { msg: this.onMsg, ack: this.onAck, read: this.onRead, group: this.onGroup, fget: this.onFileGet, fend: this.onFileEnd, avget: this.onAvatarGet, av: this.onAvatar, sub: this.onSub, del: this.onDelete, react: this.onReact, pin: this.onPin, edit: this.onEdit, typing: this.onTyping, fcancel: this.onFileCancel, fmeta: this.onFileMeta }[f.t];
       if (handler) handler.call(this, from, f);
-      else this.intake.onFrame(from, f); // WHATSAPP-INTAKE
     } catch (e) {
       this.ev('warn', 'frame error: ' + e.message);
     }
@@ -1263,14 +1294,13 @@ class Messenger extends EventEmitter {
 
   meView() {
     const c = this.cfg;
-    return { id: this.me.id, name: c.name, dept: c.dept, status: c.status, absenceMsg: c.absenceMsg, host: os.hostname(), hasLock: !!c.lock, hasBackupKey: !!c.backup, autoBackup: c.autoBackup !== false, backupDir: this.backupDir(), lastBackup: c.lastBackup || 0, avatar: c.avatar || '',
+    return { blocked: (c.blocked || []).map((b) => ({ id: b.id, name: b.name })), id: this.me.id, name: c.name, dept: c.dept, status: c.status, absenceMsg: c.absenceMsg, host: os.hostname(), hasLock: !!c.lock, hasBackupKey: !!c.backup, autoBackup: c.autoBackup !== false, backupDir: this.backupDir(), lastBackup: c.lastBackup || 0, avatar: c.avatar || '',
       config: { teamCode: c.teamCode, relayUrl: c.relayUrl, relayToken: c.relayToken, extraPeers: c.extraPeers, downloadDir: c.downloadDir, udpPort: c.udpPort, popup: c.popup !== false, askSave: c.askSave !== false, appearance: this.appearance(), recentEmoji: c.recentEmoji || [], popupPrefs: this.popupPrefs() } };
   }
 
   getState() {
     const state = { me: this.meView(), net: this.netState(), peers: [...this.peers.values()].map((p) => this.peerView(p)),
       convs: this.store.convs().map((c) => this.convView(c)) };
-    state.intakeUnread = this.intake.unread(); // WHATSAPP-INTAKE
     return state;
   }
 

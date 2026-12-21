@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.17.0",
+    "date": "2026-12-21",
+    "items": [
+      "New: right-click a member to remove them from your list or block them",
+      "Blocked people are listed in Settings → Blocked people, where you can unblock them",
+      "Removed: the WhatsApp Inbox"
+    ]
+  },
+  {
     "version": "1.16.2",
     "date": "2026-12-15",
     "items": [

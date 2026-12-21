@@ -74,7 +74,6 @@ async function start() {
   } catch {}
 
   messenger.on('event', (name, d) => { if (name === 'incoming') onIncoming(d); else if (name === 'opened') onOpened(d); });
-  messenger.on('event', (name, d) => { if (name === 'intakeAlert') onIntakeAlert(d); }); // WHATSAPP-INTAKE
   // Coming back to TeamLink puts the popup away. Not in its first moments though: on Windows a new always-on-top
   // window can bounce the focus back to the main window, and that used to close the popup before it was ever seen.
   // The test popup is started from the focused window, so focus never closes it.
@@ -170,15 +169,6 @@ function onOpened(d) {
   showPopup();
 }
 
-// WHATSAPP-INTAKE: begin (popup for a high-priority WhatsApp item or one newly assigned to me; clicking opens the inbox)
-function onIntakeAlert(d) {
-  if (messenger.cfg.popup === false) return;
-  popupData = { conv: 'intake:' + d.id, count: 1, title: d.reason === 'assigned' ? 'Assigned to you' : d.reason === 'shared' ? 'Shared with you' : `High priority · ${d.sender}`,
-    body: messenger.popupPrefs().showText ? d.title : 'WhatsApp item', note: `${d.chat} · click to open the WhatsApp Inbox` };
-  showPopup();
-  if (messenger.popupPrefs().sound) shell.beep();
-}
-// WHATSAPP-INTAKE: end
 
 // Colours for the popup: the user's own choice from the popup settings, otherwise the app theme.
 function popupLook() {

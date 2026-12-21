@@ -64,7 +64,6 @@ function connect() {
     S.peers = new Map(st.peers.map((p) => [p.id, p]));
     S.convs = new Map(st.convs.map((c) => [c.id, c]));
     renderAll();
-    if (typeof intakeInit === 'function') intakeInit(st); // WHATSAPP-INTAKE
     if (S.active) openConv(S.active);
     else if (!S.me.config.teamCode && $('modal').hidden) openSettings(); // first run: ask for the team code straight away
   };
@@ -104,7 +103,6 @@ function onEvent(event, d) {
   else if (event === 'typing') onTyping(d);
   else if (event === 'reacted') { reactAt.set(d.id + d.emoji, Date.now()); if (d.conv !== S.active || !document.hasFocus()) toast(`${peerName(d.by)} reacted ${d.emoji} to your message`); }
   else if (event === 'messageGone') { if (d.conv === S.active) { S.msgs = S.msgs.filter((x) => x.id !== d.id); renderMessages(false); } }
-  else if ((event === 'intake' || event === 'intakeAlert') && typeof intakeEvent === 'function') intakeEvent(event, d); // WHATSAPP-INTAKE
   else if (event === 'incoming') { pingAt.set(d.conv, Date.now()); renderSide(); notify(d); }
   else if (event === 'opened') toast(`${peerName(d.by)} opened your sealed message`);
 }
@@ -290,7 +288,7 @@ function renderSide() {
     for (const p of groups.get(k)) {
       const sub = !p.online ? (p.lastSeen ? 'Last seen ' + fmtWhen(p.lastSeen) : 'Offline')
         : (p.status === 'away' ? 'Away' + (p.absenceMsg ? ' · ' + p.absenceMsg : '') : p.host) + (p.via === 'relay' ? ' · remote' : '');
-      nodes.push(h('li', { class: 'item' + (p.online ? '' : ' offline') + (S.active === 'dm:' + p.id ? ' active' : ''), 'data-conv': 'dm:' + p.id, onclick: () => openConv('dm:' + p.id) },
+      nodes.push(h('li', { class: 'item' + (p.online ? '' : ' offline') + (S.active === 'dm:' + p.id ? ' active' : ''), 'data-conv': 'dm:' + p.id, onclick: () => openConv('dm:' + p.id), oncontextmenu: (e) => { e.preventDefault(); peerMenu(e.clientX, e.clientY, p); } },
         avatar(p.id, p.name, dotOf(p)),
         h('div', { class: 'body' }, h('div', { class: 'top' }, h('span', { class: 'name' }, p.name)), h('div', { class: 'sub' }, sub))));
     }
@@ -333,8 +331,6 @@ $('resultClose').addEventListener('click', clearSearch);
 
 // ---------------------------------------------------------------- chat
 async function openConv(id, focusMsg, sub) {
-  if (String(id).startsWith('intake:')) return typeof intakeOpen === 'function' ? intakeOpen(id.slice(7)) : undefined; // WHATSAPP-INTAKE: a popup for an inbox item
-  if (typeof intakeClose === 'function') intakeClose(); // WHATSAPP-INTAKE
   if (id.startsWith('dm:') && !S.convs.has(id)) S.convs.set(id, { id, type: 'dm', members: [], unread: 0, last: null });
   const changed = S.active !== id;
   S.active = id;
@@ -631,6 +627,34 @@ function msgMenu(x, y, m) {
   const w = menu.offsetWidth, hgt = menu.offsetHeight;
   menu.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + 'px';
   menu.style.top = Math.max(8, Math.min(innerHeight - hgt - 8, y)) + 'px';
+}
+// Right-click on a member: message, remove from the list, block.
+function peerMenu(x, y, p) {
+  closeMenu();
+  const item = (icon, label, run, danger) => h('button', { class: 'mi' + (danger ? ' danger' : ''), onclick: () => { closeMenu(); run(); } }, h('span', null, icon), label);
+  const gone = (what) => { if (S.active === 'dm:' + p.id) { S.active = null; $('chat').hidden = true; $('empty').hidden = false; } toast(what); };
+  const menu = h('div', { id: 'msgMenu' }, h('div', { class: 'mlist' },
+    item('💬', 'Message ' + p.name, () => openConv('dm:' + p.id)),
+    h('hr'),
+    item('🧹', 'Remove from list', () => modal('Remove ' + p.name + '?', [
+      h('p', { class: 'hint' }, `${p.name} is taken off your members list and your direct chat with them is deleted from this computer. Group chats are not touched.`),
+      h('p', { class: 'hint' }, p.online ? `${p.name} is online now, so they will appear again in a few seconds. To keep them away, block them instead.` : 'If they start TeamLink again, they will appear again. To keep them away, block them instead.'),
+    ], { label: 'Remove', danger: true, run: async () => { await call('removePeer', { id: p.id }); gone('Removed ' + p.name); } }), true),
+    item('🚫', 'Block', () => modal('Block ' + p.name + '?', [
+      h('p', { class: 'hint' }, `${p.name} disappears from your list, your direct chat with them is deleted from this computer, and from now on you receive nothing from them and send nothing to them, in groups too.`),
+      h('p', { class: 'hint' }, 'They are not told. You can unblock them in Settings → Blocked people.'),
+    ], { label: 'Block', danger: true, run: async () => { await call('blockPeer', { id: p.id }); gone('Blocked ' + p.name); } }), true)));
+  document.body.append(menu);
+  menu.style.left = Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, x)) + 'px';
+  menu.style.top = Math.max(8, Math.min(innerHeight - menu.offsetHeight - 8, y)) + 'px';
+}
+function blockedBox() {
+  const box = h('div');
+  const draw = () => { const list = S.me.blocked || []; box.replaceChildren(...(list.length ? list.map((b) => h('div', { class: 'blocked-row' }, h('span', null, b.name),
+    h('button', { class: 'ghost', type: 'button', onclick: async () => { await call('unblockPeer', { id: b.id }); S.me.blocked = (S.me.blocked || []).filter((x) => x.id !== b.id); draw(); toast('Unblocked ' + b.name); } }, 'Unblock')))
+    : [h('p', { class: 'hint' }, 'Nobody is blocked. To block someone, right-click them in the members list.')])); };
+  draw();
+  return box;
 }
 document.addEventListener('mousedown', (e) => { if (!e.target.closest('#msgMenu')) closeMenu(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeMenu(); if (S.sel) { S.sel = null; renderMessages(false); renderSel(); } } });
@@ -1433,9 +1457,10 @@ function openSettings() {
     h('h3', null, 'Remote teammates (optional)'),
     ...field('Relay address', relay, 'Only needed for people outside the office network. Leave empty for LAN only.'),
     ...field('Relay token', token),
+    h('h3', null, 'Blocked people'),
+    blockedBox(),
     h('h3', null, 'Network'),
     ...field('Extra addresses to search', extra, 'One IP or broadcast address per line, for other subnets or VPNs where automatic discovery does not reach.'),
-    typeof intakeSettings === 'function' && h('button', { class: 'ghost', type: 'button', onclick: intakeSettings }, '📥 WhatsApp Intake: my URL, API key, team mapping…'), // WHATSAPP-INTAKE
     h('button', { class: 'ghost', type: 'button', onclick: mcpDialog }, '🤖 Claude connection (MCP): let Claude read and send your messages…'),
     h('h3', null, 'Backup and restore'),
     backupBox(),

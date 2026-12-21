@@ -64,6 +64,7 @@ class Store {
       p.id, p.pub, p.name ?? null, p.dept ?? null, p.host ?? null, p.lastSeen ?? null);
   }
   peers() { return this.all('SELECT * FROM peers'); }
+  deletePeer(id) { this.run('DELETE FROM peers WHERE id=?', id); this.run('DELETE FROM outbox WHERE peer=?', id); }
   setPeerAvatar(id, hash) { this.run('UPDATE peers SET avatar=? WHERE id=?', hash || null, id); }
 
   // ---- conversations
