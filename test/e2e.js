@@ -515,6 +515,21 @@ const ok = (s) => console.log(`  ok ${++step} - ${s}`);
     ok('a received folder deleted from disk shows as gone and downloads again into the same place');
   }
 
+  // ---- a long transfer survives the sender losing sight of the receiver half way (lost presence broadcasts)
+  {
+    const big = path.join(tmp, 'long.bin'); const blk = crypto.randomBytes(1024 * 1024); const fd = fs.openSync(big, 'w'); for (let i = 0; i < 120; i++) fs.writeSync(fd, blk); fs.closeSync(fd);
+    await A.send({ conv: 'dm:' + B.me.id, text: 'long one', paths: [big] });
+    const got = await until('long file arrives', () => msgs(B, 'dm:' + A.me.id).find((m) => m.body === 'long one' && m.files.length));
+    let cut = false;
+    const watch = setInterval(() => { for (const d of B.downloads.values()) if (!cut && d.got > d.size * 0.3) { cut = true; A.peers.get(B.me.id).lan = null; } }, 2);
+    await B.download(got.files[0].fid);
+    const done = await until('long file finishes', () => { const f = msgs(B, 'dm:' + A.me.id).find((x) => x.id === got.id).files[0]; return f.state === 'done' && f; }, 30000);
+    clearInterval(watch);
+    assert.ok(cut); assert.equal(sha(done.path), sha(big));
+    await until('A sees B again', () => peer(A, B)?.online, 30000);
+    ok('a big transfer finishes even when the sender loses sight of the receiver half way');
+  }
+
   // ---- removing and blocking a member
   {
     await C.send({ conv: 'dm:' + A.me.id, text: 'before block' });

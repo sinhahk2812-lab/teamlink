@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.18.1",
+    "date": "2026-12-22",
+    "items": [
+      "Fixed: big files (also forwarded ones) could stop half way with \"the sender is not answering\" on a busy network",
+      "A transfer now keeps going through short network drops, for up to 30 seconds"
+    ]
+  },
+  {
     "version": "1.18.0",
     "date": "2026-12-22",
     "items": [

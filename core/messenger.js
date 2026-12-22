@@ -114,7 +114,10 @@ class Messenger extends EventEmitter {
       },
     });
     this.lan.on('packet', (msg, rinfo) => this.onPresence(msg.toString(), 'lan', rinfo));
-    this.lan.on('frame', (from, buf) => this.onFrame(from, buf));
+    // Data arriving from someone over the office network proves they are there. Without this, a long file
+    // transfer on a busy network (where the small "I am here" broadcasts get lost) made the peer look offline
+    // after 70 seconds, and the transfer was dropped half way.
+    this.lan.on('frame', (from, buf) => { const p = this.peers.get(from); if (p && p.lan) p.lan.seen = Date.now(); this.onFrame(from, buf); });
     this.lan.on('warn', (w) => this.ev('warn', w));
     // No team code, no network: the app stays completely silent (no discovery, no listening port, no relay)
     // until the user enters the team's code. There is no shared default that an outsider could use.
@@ -336,7 +339,7 @@ class Messenger extends EventEmitter {
     if (!p || !key) return false;
     const sealed = C.seal(key, plain);
     if (p.lan) {
-      if (await this.lan.send(peerId, p.lan.addr, p.lan.port, sealed)) return true;
+      if (await this.lan.send(peerId, p.lan.addr, p.lan.port, sealed)) { if (p.lan) p.lan.seen = Date.now(); return true; }
       p.lan = null; // unreachable; it will come back with its next hello
       this.pushPeers();
     }
@@ -993,6 +996,7 @@ class Messenger extends EventEmitter {
     const d = this.downloads.get(plain.subarray(1, 9).toString('hex'));
     if (!d || d.from !== from) return;
     const seq = plain.readUInt32BE(9), data = plain.subarray(13);
+    if (seq === d.seq - 1) return; // the piece just received, sent a second time after a network hiccup: ignore it
     if (seq !== d.seq++ || d.got + data.length > d.size) return this.endDownload(d, 'Transfer corrupted');
     d.got += data.length;
     d.last = Date.now();
@@ -1099,6 +1103,19 @@ class Messenger extends EventEmitter {
       head[0] = 1;
       Buffer.from(xid, 'hex').copy(head, 1);
       const buf = Buffer.alloc(CHUNK);
+      const peer = this.peers.get(from), route = peer && peer.lan ? { addr: peer.lan.addr, port: peer.lan.port } : null;
+      const once = async (plain) => {
+        if (!route) return this.sendRaw(from, plain);
+        const ok = await this.lan.send(from, route.addr, route.port, C.seal(this.key(from), plain));
+        const p = this.peers.get(from);
+        if (ok && p && p.lan) p.lan.seen = Date.now();
+        return ok;
+      };
+      const push = async (plain) => {
+        let sent = await once(plain);
+        for (let tries = 0; !sent && tries < 30; tries++) { await new Promise((r) => setTimeout(r, 1000)); sent = await once(plain); }
+        return sent;
+      };
       let seq = 0, pos = 0;
       while (pos < size) {
         const { bytesRead } = await fd.read(buf, 0, CHUNK, pos);
@@ -1106,13 +1123,13 @@ class Messenger extends EventEmitter {
         head.writeUInt32BE(seq++, 9);
         if (this.stopSending && this.stopSending.delete(xid)) return; // the receiver cancelled the download
         const piece = Buffer.concat([head, buf.subarray(0, bytesRead)]);
-        // A short network hiccup must not kill a long transfer: try the same piece again for a few seconds.
-        let sent = await this.sendRaw(from, piece);
-        for (let tries = 0; !sent && tries < 8; tries++) { await new Promise((r) => setTimeout(r, 1000)); sent = await this.sendRaw(from, piece); }
-        if (!sent) return;
+        // A transfer that started on the office network stays on it: the pieces must not wander off to the relay
+        // (slow, and they could overtake each other), and one failed write must not mark the receiver as gone.
+        if (!(await push(piece))) return fail('The connection to the sender was lost during the transfer. Try the download again.');
         pos += bytesRead;
       }
-      await this.sendJson(from, { t: 'fend', xid, ok: true });
+      // the closing note travels the same way as the pieces, so it cannot be lost or overtake them
+      await push(Buffer.concat([Buffer.from([0]), Buffer.from(JSON.stringify({ t: 'fend', xid, ok: true }))]));
     } catch (e) {
       fail('Sending failed on the sender\'s computer: ' + String(e.message || e).slice(0, 80));
     } finally {
