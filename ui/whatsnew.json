@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.18.3",
+    "date": "2026-12-22",
+    "items": [
+      "If a teammate reinstalled TeamLink they appear as a new member and their old entry stays offline. The old chat now says so and has a link to the new chat",
+      "Old entries are marked \"Old entry\" in the members list; right-click to remove them"
+    ]
+  },
+  {
     "version": "1.18.2",
     "date": "2026-12-22",
     "items": [

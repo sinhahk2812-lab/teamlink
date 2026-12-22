@@ -286,7 +286,7 @@ function renderSide() {
   for (const k of keys) {
     if (keys.length > 1 || k) nodes.push(h('h4', null, k || 'No department'));
     for (const p of groups.get(k)) {
-      const sub = !p.online ? (p.lastSeen ? 'Last seen ' + fmtWhen(p.lastSeen) : 'Offline')
+      const sub = !p.online ? (newSelfOf(p) ? 'Old entry · they have a new one' : p.lastSeen ? 'Last seen ' + fmtWhen(p.lastSeen) : 'Offline')
         : (p.status === 'away' ? 'Away' + (p.absenceMsg ? ' · ' + p.absenceMsg : '') : p.host) + (p.via === 'relay' ? ' · remote' : '');
       nodes.push(h('li', { class: 'item' + (p.online ? '' : ' offline') + (S.active === 'dm:' + p.id ? ' active' : ''), 'data-conv': 'dm:' + p.id, onclick: () => openConv('dm:' + p.id), oncontextmenu: (e) => { e.preventDefault(); peerMenu(e.clientX, e.clientY, p); } },
         avatar(p.id, p.name, dotOf(p)),
@@ -397,6 +397,14 @@ function removeSub(c, id, label) {
 }
 window.addEventListener('focus', markRead);
 
+// The same person under a new TeamLink identity: they reinstalled or lost their data, so they came back as a new
+// member and the old entry stays offline for ever. Recognised by the same computer name, or the same name.
+function newSelfOf(p) {
+  if (!p || p.online) return null;
+  const same = (a, b) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+  const others = [...S.peers.values()].filter((o) => o.id !== p.id && o.online);
+  return others.find((o) => same(o.host, p.host) && same(o.name, p.name)) || others.find((o) => same(o.host, p.host)) || others.find((o) => same(o.name, p.name)) || null;
+}
 function renderHead() {
   const c = S.convs.get(S.active);
   if (!c) return;
@@ -410,7 +418,9 @@ function renderHead() {
   else if (!dm.online) sub = 'Offline. Messages are delivered when they come back.';
   else sub = (dm.status === 'away' ? 'Away' + (dm.absenceMsg ? ': ' + dm.absenceMsg : '') : 'Online') + (dm.via === 'relay' ? ' · remote (via relay)' : ' · on your network') + (dm.dept ? ' · ' + dm.dept : '');
   const typingText = typingNames(c.id);
-  $('chatSub').textContent = typingText || sub;
+  const twin = dm ? newSelfOf(dm) : null;
+  if (twin && !typingText) $('chatSub').replaceChildren('This is an old entry. ', h('a', { href: '#', class: 'twin', onclick: (e) => { e.preventDefault(); openConv('dm:' + twin.id); } }, `${twin.name} is online now under a new entry: open that chat`));
+  else $('chatSub').textContent = typingText || sub;
   $('chatSub').classList.toggle('typing', !!typingText);
   if ($('typingBar').hidden !== !typingText) { $('typingBar').hidden = !typingText; if (typingText) $('typingBar').replaceChildren(h('span', { class: 'dots' }, h('i'), h('i'), h('i')), typingText); }
   renderSubs(); renderPins();
