@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('desktop', {
   testPopup: () => ipcRenderer.invoke('testPopup'),
   restart: () => ipcRenderer.invoke('restart'),
   mcpPaths: () => ipcRenderer.invoke('mcpPaths'),
+  allowFirewall: () => ipcRenderer.invoke('allowFirewall'),
+  platform: process.platform,
   copyText: (text) => ipcRenderer.invoke('copyText', text),
   pickSave: (name) => ipcRenderer.invoke('pickSave', name),
   pickSaveFolder: () => ipcRenderer.invoke('pickSaveFolder'),

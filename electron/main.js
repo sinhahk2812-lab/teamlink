@@ -350,6 +350,18 @@ ipcMain.handle('setUnread', (e, n) => {
   if (tray) tray.setToolTip(n ? `TeamLink (${n} unread)` : 'TeamLink');
 });
 ipcMain.handle('focus', (e) => { if (fromUi(e)) showWindow(); });
+// Network check: add Windows Firewall rules that let teammates reach this program. Windows asks for permission (UAC).
+ipcMain.handle('allowFirewall', (e) => new Promise((resolve) => {
+  if (!fromUi(e) || process.platform !== 'win32') return resolve({ ok: false, text: 'Only needed on Windows.' });
+  const exe = process.execPath.replace(/'/g, "''");
+  const rules = ['in', 'out'].map((dir) => `netsh advfirewall firewall add rule name=TeamLink dir=${dir} action=allow program="${exe}" enable=yes profile=any`).join(' & ');
+  const ps = `Start-Process -FilePath cmd.exe -ArgumentList '/c netsh advfirewall firewall delete rule name=TeamLink & ${rules}' -Verb RunAs -WindowStyle Hidden -Wait`;
+  require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 120000 }, (err) => {
+    if (err) return resolve({ ok: false, text: 'Windows did not add the rule (permission was refused, or this PC is managed by an administrator).' });
+    messenger && messenger.wake().catch(() => {});
+    resolve({ ok: true, text: 'TeamLink is now allowed through Windows Firewall. Teammates should appear within half a minute.' });
+  });
+}));
 // Claude connection: what Claude Desktop must start to reach this app (this very program, run as plain Node, with the bridge script).
 ipcMain.handle('mcpPaths', (e) => {
   if (!fromUi(e)) return null;

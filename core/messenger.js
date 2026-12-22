@@ -166,6 +166,17 @@ class Messenger extends EventEmitter {
     this.hello('hello');
   }
 
+  // Facts for the "Network check" window: enough to tell a firewall from a wrong team code from a wrong network.
+  netCheck() {
+    const st = this.netStats || { heard: 0, otherTeam: 0, lastHeard: 0, lastOther: 0 };
+    const addrs = Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
+    const peers = [...this.peers.values()];
+    return { locked: !!this.locked, lan: !!(this.lan && this.lan.udpOk), udpPort: this.cfg.udpPort, tcpPort: this.lan ? this.lan.tcpPort : 0, addrs, host: os.hostname(),
+      teamCheck: this.cfg.teamCode ? nodeCrypto.createHash('sha256').update('teamlink-check:' + this.cfg.teamCode.trim()).digest('hex').slice(0, 6).toUpperCase() : '',
+      heard: st.heard, otherTeam: st.otherTeam, lastHeard: st.lastHeard, lastOther: st.lastOther, known: peers.length, online: peers.filter((p) => this.isOnline(p)).length,
+      relay: this.locked ? 'off' : this.relay.state, upFor: Math.round(process.uptime()) };
+  }
+
   netSignature() {
     return Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address).sort().join(',');
   }
@@ -211,9 +222,14 @@ class Messenger extends EventEmitter {
 
   onPresence(text, via, rinfo) {
     let p;
+    const st = this.netStats || (this.netStats = { heard: 0, otherTeam: 0, lastHeard: 0, lastOther: 0 });
     try {
       const pkt = JSON.parse(text);
-      if (typeof pkt.b !== 'string' || !C.macEqual(pkt.m, C.mac(this.tKey, pkt.b))) return; // other team / tampered
+      if (typeof pkt.b !== 'string' || !C.macEqual(pkt.m, C.mac(this.tKey, pkt.b))) { // other team / tampered
+        if (via === 'lan' && typeof pkt.b === 'string') { st.otherTeam++; st.lastOther = Date.now(); }
+        return;
+      }
+      if (via === 'lan') { const own = (() => { try { return JSON.parse(pkt.b).id === this.me.id; } catch { return true; } })(); if (!own) { st.heard++; st.lastHeard = Date.now(); } }
       p = JSON.parse(pkt.b);
     } catch { return; }
     if (p.v !== 1 || p.id === this.me.id || !C.isValidPub(p.pub) || C.idFromPub(p.pub) !== p.id) return;

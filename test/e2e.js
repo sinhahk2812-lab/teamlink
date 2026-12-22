@@ -550,6 +550,17 @@ const ok = (s) => console.log(`  ok ${++step} - ${s}`);
     ok('members: remove forgets a person and their chat; block keeps them and their messages out; unblock brings them back');
   }
 
+  // ---- network check: heard teammates, noticed another team code, same check code within a team
+  {
+    X.hello('hello'); B.hello('hello');
+    await until('A hears both kinds of signal', () => A.netCheck().otherTeam > 0 && A.netCheck().heard > 0);
+    const a = A.netCheck(), b = B.netCheck(), x = X.netCheck();
+    assert.ok(a.lan && a.online >= 1 && /^[0-9A-F]{6}$/.test(a.teamCheck));
+    assert.equal(a.teamCheck, b.teamCheck); assert.notEqual(a.teamCheck, x.teamCheck);
+    assert.ok(!JSON.stringify(a).includes('acme-2026'));
+    ok('network check: counts teammates heard, notices another team code, and the check code matches only within a team');
+  }
+
   // ---- found again at the last known address, with no broadcast reaching and nothing configured
   {
     const p1 = base + 60, p2 = base + 61;

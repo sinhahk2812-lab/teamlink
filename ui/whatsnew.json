@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.19.0",
+    "date": "2026-12-22",
+    "items": [
+      "New: Network check (Settings → Network) tells you in plain words why you see no teammates: firewall, wrong team code, or wrong network",
+      "On Windows it can add the Windows Firewall rule for you",
+      "A team check code lets two computers confirm they use the same team code without reading the code out"
+    ]
+  },
+  {
     "version": "1.18.3",
     "date": "2026-12-22",
     "items": [

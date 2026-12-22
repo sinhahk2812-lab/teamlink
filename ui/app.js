@@ -294,6 +294,7 @@ function renderSide() {
     }
   }
   if (!peers.length) nodes.push(h('li', { class: 'empty-note' }, 'Nobody found yet. Teammates appear here automatically when they start TeamLink on the same network with the same team code.'));
+  if (!online && S.me && S.me.config.teamCode) nodes.push(h('li', { class: 'empty-note' }, h('button', { class: 'ghost', type: 'button', onclick: netCheckDialog }, 'Nobody is online. Run a network check')));
   $('peerList').replaceChildren(...nodes);
   staggerBoot();
 }
@@ -1371,6 +1372,34 @@ function backupBox() {
     h('p', { class: 'hint' }, `With a key set, TeamLink also saves a backup by itself once a day in: ${S.me.backupDir}`));
 }
 
+// ---------------------------------------------------------------- network check
+// Answers "why do I see nobody?" in plain words, from what this computer has actually heard on the network.
+async function netCheckDialog() {
+  const n = await call('netCheck');
+  const ago = (t) => (t ? Math.max(0, Math.round((Date.now() - t) / 1000)) + ' seconds ago' : 'never');
+  const row = (good, title, text) => h('div', { class: 'nc-row ' + (good === true ? 'ok' : good === false ? 'bad' : 'warn') }, h('b', null, (good === true ? '✓ ' : good === false ? '✗ ' : '! ') + title), h('span', null, text));
+  const rows = [];
+  let verdict;
+  if (n.locked) { rows.push(row(false, 'No team code', 'Enter your team code in Settings. Without it TeamLink does not go on the network at all.')); verdict = 'Enter the team code first.'; }
+  else {
+    rows.push(row(n.lan, 'Network socket', n.lan ? `Open (port ${n.udpPort}).` : `Could not open port ${n.udpPort}. Another program is using it, or security software blocks it. Restart TeamLink; if it stays like this, restart the computer.`));
+    rows.push(row(n.addrs.length ? true : false, 'This computer', n.addrs.length ? `${n.host} · ${n.addrs.join(', ')}` : 'Not connected to any network.'));
+    rows.push(row(n.online > 0 ? true : n.heard > 0 ? null : false, 'Teammates heard', n.heard > 0 ? `${n.online} online of ${n.known} known. Last signal ${ago(n.lastHeard)}.` : `Nothing has reached this computer from any teammate since TeamLink started (${Math.round(n.upFor / 60)} min ago).`));
+    if (n.otherTeam > 0) rows.push(row(null, 'A different team code is around', `${n.otherTeam} signal(s) from TeamLink computers with ANOTHER team code, last ${ago(n.lastOther)}. If those are your colleagues, the team code here is not the same as theirs.`));
+    rows.push(row(null, 'Team check code: ' + n.teamCheck, 'This must be the same on every computer of the team. Compare it with a colleague (it is not the team code itself, so it is safe to read out).'));
+    if (!n.lan) verdict = 'TeamLink cannot open its network port on this computer.';
+    else if (!n.addrs.length) verdict = 'This computer is not on a network.';
+    else if (n.online > 0) verdict = 'The network works: this computer sees teammates.';
+    else if (n.heard === 0 && n.otherTeam > 0) verdict = 'Most likely the team code on this computer is different from the others. Compare the team check code.';
+    else if (n.heard === 0) verdict = 'Nothing from teammates reaches this computer. Most often Windows Firewall or an antivirus is blocking TeamLink; otherwise this computer is on another network (guest Wi-Fi, VPN, mobile hotspot) than the others.';
+    else verdict = 'Teammates were heard before but none is online now.';
+  }
+  const fw = desk && desk.platform === 'win32' && desk.allowFirewall && h('button', { class: 'ghost', type: 'button', onclick: async (e) => { e.currentTarget.disabled = true; const r = await desk.allowFirewall(); toast(r.text); setTimeout(netCheckDialog, 4000); } }, 'Allow TeamLink in Windows Firewall');
+  modal('Network check', [h('p', { class: 'nc-verdict' }, verdict), ...rows,
+    h('div', { class: 'btn-row' }, fw, h('button', { class: 'ghost', type: 'button', onclick: async () => { await call('findAgain'); toast('Looking for teammates…'); setTimeout(netCheckDialog, 3000); } }, 'Look for teammates again'))],
+  { label: 'Done', run: async () => {} });
+}
+
 // ---------------------------------------------------------------- Claude connection (MCP)
 async function mcpDialog(freshKey) {
   const st = await call('mcpState');
@@ -1477,6 +1506,7 @@ function openSettings() {
     h('h3', null, 'Blocked people'),
     blockedBox(),
     h('h3', null, 'Network'),
+    h('button', { class: 'ghost', type: 'button', onclick: netCheckDialog }, '📡 Network check: why can I not see my teammates?'),
     ...field('Extra addresses to search', extra, 'One IP or broadcast address per line, for other subnets or VPNs where automatic discovery does not reach.'),
     h('button', { class: 'ghost', type: 'button', onclick: mcpDialog }, '🤖 Claude connection (MCP): let Claude read and send your messages…'),
     h('h3', null, 'Backup and restore'),
