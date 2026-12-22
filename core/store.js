@@ -28,6 +28,7 @@ class Store {
     // added in 1.0.8: who has seen each message
     try { this.db.exec('ALTER TABLE messages ADD COLUMN read_by TEXT'); } catch {}
     try { this.db.exec('ALTER TABLE peers ADD COLUMN avatar TEXT'); } catch {} // 1.3.0: profile pictures
+    try { this.db.exec('ALTER TABLE peers ADD COLUMN addr TEXT'); } catch {} // 1.18.2: last address on the office network
     // added in 1.1.0: quoted replies and locked messages
     try { this.db.exec('ALTER TABLE messages ADD COLUMN quote TEXT'); } catch {}
     try { this.db.exec('ALTER TABLE messages ADD COLUMN fwd INTEGER DEFAULT 0'); } catch {} // 1.2.0: forwarded
@@ -58,10 +59,10 @@ class Store {
 
   // ---- peers
   upsertPeer(p) {
-    this.run(`INSERT INTO peers(id,pub,name,dept,host,last_seen) VALUES(?,?,?,?,?,?)
+    this.run(`INSERT INTO peers(id,pub,name,dept,host,last_seen,addr) VALUES(?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET name=COALESCE(excluded.name,name), dept=COALESCE(excluded.dept,dept),
-      host=COALESCE(excluded.host,host), last_seen=COALESCE(excluded.last_seen,last_seen)`,
-      p.id, p.pub, p.name ?? null, p.dept ?? null, p.host ?? null, p.lastSeen ?? null);
+      host=COALESCE(excluded.host,host), last_seen=COALESCE(excluded.last_seen,last_seen), addr=COALESCE(excluded.addr,addr)`,
+      p.id, p.pub, p.name ?? null, p.dept ?? null, p.host ?? null, p.lastSeen ?? null, p.addr ?? null);
   }
   peers() { return this.all('SELECT * FROM peers'); }
   deletePeer(id) { this.run('DELETE FROM peers WHERE id=?', id); this.run('DELETE FROM outbox WHERE peer=?', id); }

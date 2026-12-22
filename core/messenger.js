@@ -73,7 +73,7 @@ class Messenger extends EventEmitter {
     this.store = new Store(dataDir);
     this.mcp = new McpLink(this); // Claude connection
     this.peers = new Map();
-    for (const p of this.store.peers()) this.peers.set(p.id, { id: p.id, pub: p.pub, name: p.name, dept: p.dept, host: p.host, lastSeen: p.last_seen, avatar: p.avatar || '', status: 'online', absenceMsg: '', lan: null, relay: false });
+    for (const p of this.store.peers()) this.peers.set(p.id, { addr: p.addr || '', id: p.id, pub: p.pub, name: p.name, dept: p.dept, host: p.host, lastSeen: p.last_seen, avatar: p.avatar || '', status: 'online', absenceMsg: '', lan: null, relay: false });
     if (!this.store.conv('all')) this.store.saveConv({ id: 'all', type: 'all', name: 'Everyone', members: [], updated: 0 });
     this.keys = new Map();
     this.flushing = new Set();
@@ -158,7 +158,22 @@ class Messenger extends EventEmitter {
     if (changed) this.pushPeers();
   }
 
+  // The computer woke up, or its network changed (cable to Wi-Fi, a new address): open the presence socket afresh
+  // and say hello at once, instead of looking offline to everyone until something else fixes it.
+  async wake() {
+    if (this.locked || !this.lan) return;
+    await this.lan.rebindUdp();
+    this.hello('hello');
+  }
+
+  netSignature() {
+    return Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address).sort().join(',');
+  }
+
   tick() {
+    const sig = this.netSignature();
+    if (this._netSig !== undefined && sig !== this._netSig) this.wake().catch(() => {});
+    this._netSig = sig;
     const now = Date.now();
     let changed = false;
     for (const p of this.peers.values()) {
@@ -178,7 +193,19 @@ class Messenger extends EventEmitter {
     const pkt = JSON.stringify({ b: body, m: C.mac(this.tKey, body) });
     if (target && target.rinfo) return this.lan.sendTo(Buffer.from(pkt), target.rinfo.address, target.rinfo.port);
     if (target && target.relayTo) return this.relay.presence(pkt, target.relayTo);
-    if (only !== 'relay') this.lan.broadcast(Buffer.from(pkt));
+    if (only !== 'relay') {
+      this.lan.broadcast(Buffer.from(pkt));
+      // Also straight to everyone's last known address. Broadcasts are the first thing a network drops (some Wi-Fi
+      // and switches filter them, a VPN can swallow them); a direct packet still gets through, and the answer to
+      // it makes both sides see each other.
+      const sent = new Set();
+      for (const p of this.peers.values()) {
+        const [host, port] = String(p.addr || '').split(':');
+        if (!host || sent.has(p.addr) || this.isBlocked(p.id)) continue;
+        sent.add(p.addr);
+        this.lan.sendTo(Buffer.from(pkt), host, Number(port) || this.cfg.udpPort);
+      }
+    }
     if (only !== 'lan') this.relay.presence(pkt);
   }
 
@@ -203,6 +230,7 @@ class Messenger extends EventEmitter {
       peer.absenceMsg = clip(p.am, 200);
       peer.lastSeen = Date.now();
       if (via === 'lan') peer.lan = { addr: rinfo.address, port: Number(p.port) | 0, seen: Date.now() };
+      if (via === 'lan') peer.addr = rinfo.address + ':' + rinfo.port; // remembered, so they can be found again without a broadcast
       else peer.relay = true;
       this.store.upsertPeer(peer);
       if (p.t === 'hello') this.hello('ack', null, via === 'lan' ? { rinfo } : { relayTo: p.id });

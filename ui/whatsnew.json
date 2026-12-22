@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.18.2",
+    "date": "2026-12-22",
+    "items": [
+      "Fixed: a teammate could show as offline although they were online",
+      "TeamLink now also looks for each teammate at their last known address, and announces itself again right after sleep, unlock or a network change"
+    ]
+  },
+  {
     "version": "1.18.1",
     "date": "2026-12-22",
     "items": [

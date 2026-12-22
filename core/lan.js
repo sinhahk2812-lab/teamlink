@@ -62,17 +62,35 @@ class Lan extends EventEmitter {
     await new Promise((res) => this.server.listen(this.tcpPortWanted, '0.0.0.0', res));
     this.tcpPort = this.server.address().port;
 
-    this.udp = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-    this.udp.on('message', (msg, rinfo) => this.emit('packet', msg, rinfo));
-    await new Promise((res) => {
-      this.udp.once('error', (e) => { this.emit('warn', 'udp: ' + e.message); res(); });
-      this.udp.bind(this.udpPort, () => {
-        try { this.udp.setBroadcast(true); } catch {}
-        this.udpOk = true;
-        this.udp.on('error', (e) => this.emit('warn', 'udp: ' + e.message));
+    await this._bindUdp();
+  }
+
+  _bindUdp() {
+    const udp = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    this.udp = udp;
+    udp.on('message', (msg, rinfo) => this.emit('packet', msg, rinfo));
+    return new Promise((res) => {
+      udp.once('error', (e) => { this.emit('warn', 'udp: ' + e.message); res(); });
+      udp.bind(this.udpPort, () => {
+        try { udp.setBroadcast(true); } catch {}
+        if (this.udp === udp) this.udpOk = true;
+        // a presence socket that breaks later (sleep, the network going away) is opened again by itself
+        udp.on('error', (e) => { this.emit('warn', 'udp: ' + e.message); if (this.udp === udp && !this.stopped) setTimeout(() => this.rebindUdp(), 3000); });
         res();
       });
     });
+  }
+
+  // Close the presence socket and open a new one (after sleep or a network change the old one can be dead).
+  async rebindUdp() {
+    if (this.stopped || this._rebinding) return;
+    this._rebinding = true;
+    try {
+      const old = this.udp;
+      this.udpOk = false;
+      await new Promise((res) => { try { old.close(res); } catch { res(); } });
+      await this._bindUdp();
+    } finally { this._rebinding = false; }
   }
 
   // Broadcast to the local subnets plus any manually listed hosts (other subnets / VPN).
@@ -165,6 +183,7 @@ class Lan extends EventEmitter {
   resumePeer(peerId) { for (const s of this.conns.get(peerId) || []) s.resume(); }
 
   stop() {
+    this.stopped = true;
     for (const set of this.conns.values()) for (const s of set) s.destroy();
     this.conns.clear();
     try { this.server && this.server.close(); } catch {}

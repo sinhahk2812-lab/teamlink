@@ -550,6 +550,27 @@ const ok = (s) => console.log(`  ok ${++step} - ${s}`);
     ok('members: remove forgets a person and their chat; block keeps them and their messages out; unblock brings them back');
   }
 
+  // ---- found again at the last known address, with no broadcast reaching and nothing configured
+  {
+    const p1 = base + 60, p2 = base + 61;
+    let M = new Messenger(path.join(tmp, 'Mina'), { name: 'Mina', udpPort: p1, teamCode: 'addr-team', extraPeers: [`127.0.0.1:${p2}`] });
+    let N = new Messenger(path.join(tmp, 'Nils'), { name: 'Nils', udpPort: p2, teamCode: 'addr-team' });
+    await M.start(); await N.start();
+    M.hello('hello');
+    await until('first meeting', () => peer(M, N)?.online && peer(N, M)?.online);
+    await M.stop(); await N.stop();
+    M = new Messenger(path.join(tmp, 'Mina'), { name: 'Mina', udpPort: p1, teamCode: 'addr-team', extraPeers: [] });
+    N = new Messenger(path.join(tmp, 'Nils'), { name: 'Nils', udpPort: p2, teamCode: 'addr-team' });
+    await M.start(); await N.start();
+    M.hello('hello');
+    await until('met again by remembered address', () => peer(M, N)?.online && peer(N, M)?.online, 10000);
+    await N.wake(); // the presence socket is reopened and still works
+    M.peers.get(N.me.id).lan = null; N.hello('hello');
+    await until('seen again after the socket was reopened', () => peer(M, N)?.online, 10000);
+    await M.stop(); await N.stop();
+    ok('teammates find each other again at the last known address; the presence socket can be reopened');
+  }
+
   for (const m of [A, B, C, X]) await m.stop();
   relay.close();
   fs.rmSync(tmp, { recursive: true, force: true });

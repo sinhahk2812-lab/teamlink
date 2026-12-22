@@ -60,6 +60,8 @@ async function start() {
   // Windows signs out / shuts down: this is the one case where the app must really stop.
   win.on('session-end', exitApp);
   powerMonitor.on('shutdown', exitApp);
+  // Back from sleep or the lock screen: tell the team at once that this computer is here again.
+  for (const ev of ['resume', 'unlock-screen']) powerMonitor.on(ev, () => { setTimeout(() => messenger && messenger.wake().catch(() => {}), 2000); setTimeout(() => messenger && messenger.wake().catch(() => {}), 12000); });
 
   try {
     tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'tray.png')));
