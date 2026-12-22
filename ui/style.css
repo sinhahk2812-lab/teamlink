@@ -591,3 +591,4 @@ body[data-motion="on"] #jumpBtn:not([hidden]) { animation: growIn .16s ease-out;
 .nc-row { display: flex; flex-direction: column; gap: 2px; padding: 7px 10px; margin: 5px 0; border-radius: 10px; font-size: 12.5px; background: color-mix(in srgb, currentColor 6%, transparent); border-left: 3px solid #999; }
 .nc-row.ok { border-left-color: #2e9e5b; } .nc-row.bad { border-left-color: #d0392b; } .nc-row.warn { border-left-color: #d9a400; }
 .nc-row b { font-size: 13px; } .nc-row span { opacity: .85; line-height: 1.4; }
+
