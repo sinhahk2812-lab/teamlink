@@ -139,6 +139,7 @@ function startServer(messenger, { port = 0, token } = {}) {
     removePeer: (p) => messenger.removePeer({ id: p.id }),
     blockPeer: (p) => messenger.blockPeer({ id: p.id }),
     unblockPeer: (p) => messenger.unblockPeer({ id: p.id }),
+    checkFiles: (p) => messenger.checkFiles({ msg: p.msg }),
     getState: () => messenger.getState(),
     getMessages: (p) => messenger.getMessages(p),
     send: (p) => messenger.send({ conv: String(p.conv), text: p.text, sealed: p.sealed, locked: p.locked, replyTo: p.replyTo, sub: p.sub || undefined, mentions: p.mentions, paths: (p.paths || []).map(String) }),

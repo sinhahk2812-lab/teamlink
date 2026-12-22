@@ -495,6 +495,26 @@ const ok = (s) => console.log(`  ok ${++step} - ${s}`);
     ok('Claude connection: Claude Desktop bridge works; a removed key stops working');
   }
 
+  // ---- a downloaded file that was deleted can be downloaded again, into the same place
+  {
+    const src = path.join(tmp, 'again'); fs.mkdirSync(path.join(src, 'Pack'), { recursive: true });
+    fs.writeFileSync(path.join(src, 'Pack', 'one.txt'), 'first file'); fs.writeFileSync(path.join(src, 'Pack', 'two.txt'), 'second file');
+    await A.send({ conv: 'dm:' + B.me.id, text: 'pack', paths: [path.join(src, 'Pack')] });
+    const got = await until('pack arrives', () => msgs(B, 'dm:' + A.me.id).find((m) => m.body === 'pack' && m.files.length === 2));
+    await B.downloadAll(got.id);
+    const done = await until('pack downloaded', () => { const m = msgs(B, 'dm:' + A.me.id).find((x) => x.id === got.id); return m.files.every((f) => f.state === 'done') && m; });
+    const places = done.files.map((f) => f.path);
+    assert.deepEqual(B.checkFiles({ msg: got.id }), []);
+    fs.rmSync(path.dirname(places[0]), { recursive: true, force: true });
+    assert.equal(B.checkFiles({ msg: got.id }).length, 2);
+    assert.ok(msgs(B, 'dm:' + A.me.id).find((x) => x.id === got.id).files.every((f) => f.state === 'gone' && !f.path));
+    assert.equal(await B.downloadAll(got.id), 2);
+    const back = await until('pack downloaded again', () => { const m = msgs(B, 'dm:' + A.me.id).find((x) => x.id === got.id); return m.files.every((f) => f.state === 'done') && m; });
+    assert.deepEqual(back.files.map((f) => f.path), places);
+    assert.equal(fs.readFileSync(places.find((x) => x.endsWith('two.txt')), 'utf8'), 'second file');
+    ok('a received folder deleted from disk shows as gone and downloads again into the same place');
+  }
+
   // ---- removing and blocking a member
   {
     await C.send({ conv: 'dm:' + A.me.id, text: 'before block' });

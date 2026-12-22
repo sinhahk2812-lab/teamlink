@@ -808,7 +808,7 @@ class Messenger extends EventEmitter {
     const shown = this.revealed && this.revealed.get(m.id);
     const hidden = !!m.sealed && !(shown && shown.until > Date.now());
     const files = hidden ? [] : this.store.filesOf(m.id).map((f) => ({
-      fid: f.fid, name: f.name, size: f.size, image: !!f.mime, state: f.state, path: f.state === 'local' || f.state === 'done' ? f.path : null,
+      fid: f.fid, name: f.name, size: f.size, image: !!f.mime, state: this.fileGone(f) ? 'gone' : f.state, path: (f.state === 'local' || f.state === 'done') && !this.fileGone(f) ? f.path : null,
     }));
     return { id: m.id, conv: m.conv, sender: m.sender, mine: m.sender === this.me.id, ts: m.ts, body: hidden ? '' : m.body,
       sealed: !!m.sealed, locked: !!m.locked, fwd: !!m.fwd, deleted: !!m.deleted, edited: !!m.edited && !m.deleted, pinned: m.pinned > 0, starred: m.starred > 0, reactions: hidden || m.deleted ? [] : this.reactionsView(m), sub: m.sub || '', mentions: m.mentions, mentionsMe: m.sender !== this.me.id && (m.mentions.includes(this.me.id) || m.mentions.includes('all')), quote: hidden ? null : m.quote, hidden, opened: !!m.opened, hideAt: shown && !hidden ? shown.until : 0, auto: !!m.auto, files, recipients: m.recipients.length, delivered: m.delivered.length, seen: m.read_by.length, readAt: m.read_at };
@@ -921,6 +921,16 @@ class Messenger extends EventEmitter {
 
   // ------------------------------------------------------------------ files
   // Pull model, like IP Messenger: the message only announces files, the receiver asks for the data.
+  // A received file that was downloaded, and has since been deleted or moved away on this computer.
+  fileGone(f) { return f.owner !== this.me.id && f.state === 'done' && !(f.path && fs.existsSync(f.path)); }
+
+  // Look again at one message's files and tell the window about any that are gone (it then offers "Download again").
+  checkFiles({ msg }) {
+    const gone = this.store.filesOf(String(msg)).filter((f) => this.fileGone(f));
+    for (const f of gone) this.ev('file', { fid: f.fid, msg: f.msg, state: 'gone', path: null });
+    return gone.map((f) => f.fid);
+  }
+
   async download(fid, saveAs) {
     const f = this.store.file(fid);
     if (!f || f.owner === this.me.id) throw new Error('Unknown file');
@@ -930,7 +940,9 @@ class Messenger extends EventEmitter {
     const rel = safeRelPath(f.name);
     const auto = !!f.mime && f.size <= AUTO_IMAGE_MAX;
     // saveAs: the place the user picked in the "Save as" dialog; otherwise the default download folder.
-    const target = saveAs && path.isAbsolute(saveAs) ? saveAs
+    // Downloading again something that was deleted: back to the very place it was, unless another place is given.
+    const again = !saveAs && f.state === 'done' && f.path && path.isAbsolute(f.path) ? f.path : null;
+    const target = again || (saveAs && path.isAbsolute(saveAs)) ? again || saveAs
       : auto ? path.join(this.dataDir, 'files', fid + path.extname(rel[rel.length - 1]).toLowerCase())
         : uniquePath(this.cfg.downloadDir, rel);
     ensureDir(path.dirname(target));
@@ -952,7 +964,8 @@ class Messenger extends EventEmitter {
     const taken = new Map(); // top-level name -> the name actually used, so one folder stays together
     let started = 0;
     for (const f of this.store.filesOf(String(msgId))) {
-      if (f.owner === this.me.id || f.state === 'done') continue;
+      if (f.owner === this.me.id || (f.state === 'done' && !this.fileGone(f))) continue;
+      if (this.fileGone(f) && !dir) { await this.download(f.fid); started++; continue; } // deleted here: put it back where it was
       const rel = safeRelPath(f.name);
       if (!taken.has(rel[0])) taken.set(rel[0], path.relative(base, uniquePath(base, [rel[0]])));
       const target = rel.length === 1 ? path.join(base, taken.get(rel[0])) : path.join(base, taken.get(rel[0]), ...rel.slice(1));

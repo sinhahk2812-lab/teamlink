@@ -454,8 +454,13 @@ function fileNode(m, f) {
     bar = h('div', { class: 'bar' }, Object.assign(h('i'), { style: `width:${Math.round((prog.progress || 0) * 100)}%` }));
     action = h('button', { class: 'cancel', title: 'Stop this download', onclick: () => rpc('cancelDownload', { fid: f.fid }).catch((e) => toast(e.message)) }, 'Cancel');
   } else if (ready && !m.mine) {
-    action = desk ? [h('button', { onclick: () => desk.openPath(f.path) }, 'Open'), h('button', { onclick: () => desk.showItem(f.path) }, 'Folder')]
+    // Before opening, make sure it is still on this computer; if it was deleted, the row turns into "Download again".
+    const still = async (go) => { const gone = await call('checkFiles', { msg: m.id }); if (gone && gone.includes(f.fid)) toast('This file was deleted from this computer. You can download it again.'); else go(); };
+    action = desk ? [h('button', { onclick: () => still(() => desk.openPath(f.path)) }, 'Open'), h('button', { onclick: () => still(() => desk.showItem(f.path)) }, 'Folder')]
       : h('a', { class: 'btn', href: fileUrl(f.fid, true) }, 'Save');
+  } else if (f.state === 'gone') {
+    sub += ' · deleted from this computer';
+    action = h('button', { title: 'Get it from the sender again, into the same place as before', onclick: () => rpc('download', { fid: f.fid }).catch((e) => toast(e.message)) }, 'Download again');
   } else if (!ready) {
     action = h('button', { onclick: () => downloadFile(f) }, 'Download');
   }
@@ -541,6 +546,8 @@ function msgNode(m, c, showWho) {
     for (const f of m.files) bubble.append(fileNode(m, f));
     const waiting = m.mine ? 0 : m.files.filter((f) => f.state === 'remote' && !(S.progress.get(f.fid) || {}).state).length;
     if (waiting > 1) bubble.append(h('div', { class: 'file-all' }, h('button', { onclick: () => downloadAll(m) }, `Download all ${waiting} files`)));
+    const gone = m.mine ? 0 : m.files.filter((f) => f.state === 'gone' && !(S.progress.get(f.fid) || {}).state).length;
+    if (gone > 1) bubble.append(h('div', { class: 'file-all' }, h('button', { title: 'These were deleted from this computer. Get them from the sender again, into the same place as before.', onclick: () => rpc('downloadAll', { msg: m.id }).catch((e) => toast(e.message)) }, `Download ${gone} deleted files again`)));
   }
   // WhatsApp-style stamp inside the bubble: time, then ticks for my own messages.
   //   ✓ grey = sent, waiting for them to come online   ✓✓ grey = delivered   ✓✓ blue = seen / opened

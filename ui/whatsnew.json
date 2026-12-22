@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.18.0",
+    "date": "2026-12-22",
+    "items": [
+      "New: if a received file or folder was deleted from your computer, the chat shows \"Download again\" and puts it back in the same place",
+      "A whole deleted folder comes back with one button"
+    ]
+  },
+  {
     "version": "1.17.0",
     "date": "2026-12-21",
     "items": [
